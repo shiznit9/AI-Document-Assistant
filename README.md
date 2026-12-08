@@ -1,254 +1,157 @@
-# 📄 AI Document Assistant
+# 📄 AI Document Assistant (`docmind`)
 
-A modular Retrieval-Augmented Generation (RAG) application built with **LangChain**, **ChromaDB**, and **Hugging Face Embeddings**. The assistant ingests documents, creates semantic embeddings, stores them in a persistent vector database, and answers user questions using only the information contained in the uploaded documents.
-
-Designed with a clean, modular architecture, each stage of the RAG pipeline is separated into dedicated managers, making the project easy to understand, maintain, and extend.
+A full-stack Retrieval-Augmented Generation (RAG) application built with **LangChain**, **ChromaDB**, **Hugging Face Embeddings**, **Groq**, **FastAPI**, and **React**. The assistant ingests documents across 12 formats, creates semantic embeddings locally, stores them in a persistent vector database, and answers questions using only the information in your uploaded documents—with single- and multi-document scoping and verified page-level citations.
 
 ---
 
 ## ✨ Features
 
-- 📄 Supports 12 document formats
-  - PDF, DOCX, TXT, Markdown, HTML, CSV, XLSX, XLS, PPTX, JSON, XML, EML
-
-- 🧩 Modular architecture with dedicated managers for:
-  - Document Processing (loading, splitting, metadata)
-  - Embeddings
-  - Vector Store
-  - Retrieval
-  - Prompt Management
-  - LLM Integration
-  - RAG Pipeline
-
-- 🔍 Semantic search using vector embeddings
-
-- 🧠 Hugging Face embedding models (BAAI/bge-large-en-v1.5)
-
-- 💾 Persistent Chroma vector database
-
-- 📝 Automatic document metadata extraction
-
-- 🔐 SHA-256 duplicate document detection (skips re-ingesting a file already in the store)
-
-- 💬 Interactive command-line interface
-
-- 📚 Source-aware responses with retrieved document chunks
-
-- ⚙️ Centralized configuration using a settings file
+- 📄 **12 Supported Document Formats:** PDF, DOCX, TXT, Markdown, HTML, CSV, XLSX, XLS, PPTX, JSON, XML, EML
+- 🧩 **Modular Backend Architecture:** Dedicated managers for document loading/splitting/metadata, embeddings, Chroma vector store, retrieval, prompts, LLM (`ChatGroq`), and the RAG pipeline
+- 🌐 **Full-Stack Web App (FastAPI + React):**
+  - **Studio 3D Hero:** Interactive WebGL Möbius centerpiece with cursor parallax
+  - **Open Book Q&A Workspace:** Two-page spread with Markdown/KaTeX math rendering, 3D page turns, clickable source citations, and a compact Möbius retrieval loader
+  - **Knowledge Vault (`Documents`):** Drag-and-drop multi-file upload, SHA-256 duplicate skipping, single/multi-document scoping, and safe delete confirmation
+  - **Pipeline Telemetry (`Status`):** Live model, chunk, and ChromaDB health readout
+- 🔐 **SHA-256 Deduplication & Update Cleanup:** Skips unchanged files and replaces stale chunks when an existing file is modified
+- 💬 **CLI Support:** Also includes `ingest.py` and `run.py` for terminal workflows
 
 ---
 
-# 🏗️ Architecture
-
-```mermaid
-flowchart TD
-
-A[Documents] --> B[Document Loader]
-B --> C[Metadata Extraction]
-C --> D[Document Splitter]
-D --> E[Embedding Manager]
-E --> F[(Chroma Vector Store)]
-
-User --> G[RAG Manager]
-
-G --> H[Retriever]
-H --> F
-F --> I[Relevant Chunks]
-
-I --> J[Prompt Manager]
-J --> K[LLM]
-K --> L[Generated Answer]
-```
-
----
-
-# 📂 Project Structure
+## 📂 Project Structure
 
 ```text
 AI-Document-Assistant
 │
+├── api/
+│   └── server.py                  # FastAPI REST endpoints (/api/health, /api/documents, /api/ask)
 ├── config/
-│   └── settings.py
-│
+│   └── settings.py                # Centralized model, chunking, and retriever config
 ├── data/
-│   ├── documents/
-│   └── chroma_db/
-│
+│   ├── documents/                 # Uploaded source files
+│   └── chroma_db/                 # Persistent ChromaDB vector store
 ├── document_processing/
 │   ├── document_loader.py
 │   ├── document_manager.py
 │   ├── document_metadata.py
 │   └── document_splitter.py
-│
 ├── embeddings/
 │   └── embedding_manager.py
-│
 ├── llm/
 │   └── llm_manager.py
-│
 ├── prompts/
 │   └── prompt_manager.py
-│
 ├── rag/
 │   └── rag_manager.py
-│
 ├── retrieval/
 │   └── retriever_manager.py
-│
 ├── vector_store/
 │   └── vector_store_manager.py
-│
-├── ingest.py
-├── run.py
+├── frontend/                      # React + Vite + Tailwind web interface
+├── tests/                         # Unit & FastAPI endpoint tests
 ├── requirements/
 │   ├── base.txt
 │   └── loaders.txt
-└── README.md
+├── .env.example
+├── ingest.py
+└── run.py
 ```
 
 ---
 
-# ⚙️ How It Works
+## 🚀 Setup & Installation
 
-The application follows a standard Retrieval-Augmented Generation (RAG) workflow:
-
-1. Documents are loaded from the data directory.
-2. Metadata (document ID, SHA-256 file hash, file type) is extracted for every document.
-3. The document manager checks the vector store for a matching file hash and skips ingestion if it's a duplicate.
-4. Each new document is split into smaller chunks.
-5. Embeddings are generated for every chunk.
-6. Embeddings are stored in a persistent Chroma vector database.
-7. User queries are converted into embeddings.
-8. The retriever performs semantic similarity search.
-9. Retrieved context is combined with the prompt.
-10. The language model generates an answer using only the retrieved context.
-
----
-
-# 🚀 Installation
-
-Clone the repository:
+### 1. Clone & Create Python Virtual Environment
 
 ```bash
 git clone https://github.com/shiznit9/AI-Document-Assistant.git
-
 cd AI-Document-Assistant
-```
-
-Create a virtual environment:
-
-```bash
 python -m venv .venv
 ```
 
 Activate the environment:
+- **Windows:** `.venv\Scripts\activate`
+- **Linux / macOS:** `source .venv/bin/activate`
 
-### Windows
-
-```bash
-.venv\Scripts\activate
-```
-
-### Linux / macOS
-
-```bash
-source .venv/bin/activate
-```
-
-Install dependencies:
+Install Python dependencies:
 
 ```bash
 pip install -r requirements/base.txt -r requirements/loaders.txt
 ```
 
----
+### 2. Configure Environment Variables
 
-# ⚙️ Configuration
-
-Update your API key inside the environment file (`.env`, already gitignored):
+Copy `.env.example` to `.env` and add your [Groq API key](https://console.groq.com/keys):
 
 ```env
-MISTRAL_API_KEY=your_api_key
+GROQ_API_KEY=your_groq_api_key_here
 ```
 
-Modify application settings (embedding model, LLM model, chunk size, retriever parameters) in:
+Modify embedding model, LLM model, chunk size, or retriever parameters in [config/settings.py](config/settings.py).
 
-```text
-config/settings.py
+### 3. Install Frontend Dependencies
+
+```bash
+cd frontend
+npm install
+cd ..
 ```
 
 ---
 
-# 📥 Ingest Documents
+## ▶️ Running the Application
 
-Place your files inside:
+### Web App (FastAPI + React)
 
-```text
-data/documents/
+Start the FastAPI backend:
+
+```bash
+uvicorn api.server:app --host 127.0.0.1 --port 8000
 ```
 
-Then build the vector database:
+In a second terminal, start the React frontend:
+
+```bash
+cd frontend
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/` in your browser.
+
+### CLI Mode (Optional)
+
+Place documents in `data/documents/` and run:
 
 ```bash
 python ingest.py
-```
-
-Documents already present in the vector store (matched by SHA-256 hash) are automatically skipped.
-
----
-
-# 💬 Run the Assistant
-
-```bash
 python run.py
 ```
 
-Example:
+---
 
-```text
-Ask a question (or type 'exit'): What is Retrieval-Augmented Generation?
+## 🧪 Running Tests
 
-Answer:
-{'answer': 'Retrieval-Augmented Generation (RAG) combines semantic retrieval with a language model by first retrieving relevant document chunks before generating a response.', 'sources': [...]}
+```bash
+python -m unittest discover -s tests -v
+```
+
+Frontend lint & build check:
+
+```bash
+cd frontend
+npm run lint
+npm run build
 ```
 
 ---
 
-# 🛠️ Tech Stack
+## 🛠️ Tech Stack
 
-- Python
-- LangChain / LangChain Classic
-- Mistral AI (`mistral-small-2506` via `langchain-mistralai`)
-- Hugging Face Embeddings (`BAAI/bge-large-en-v1.5`)
-- ChromaDB
-- Sentence Transformers
+- **Backend:** Python, FastAPI, Uvicorn, LangChain, ChromaDB, Hugging Face Embeddings (`BAAI/bge-large-en-v1.5`), Groq (`ChatGroq`)
+- **Frontend:** React, Vite, Tailwind CSS, WebGL, React Markdown + KaTeX
 
 ---
 
-# 📈 Future Improvements
-
-- Hybrid Search (Dense + BM25)
-- OCR Support
-- Parent-Child Retrieval
-- Multi-Vector Retrieval
-- LangGraph Integration
-- Streaming Responses
-- Conversation Memory
-- Web Interface (Streamlit / React)
-- Re-ranking Models
-- Multi-LLM Support
-- Cleaner formatted CLI output (structured answer + bulleted sources)
-
----
-
-# 📜 License
+## 📜 License
 
 This project is licensed under the MIT License.
-
----
-
-## 👨‍💻 Author
-
-**Prakhar**
-
-If you found this project useful, consider giving it a ⭐ on GitHub.

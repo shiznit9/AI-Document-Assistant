@@ -13,6 +13,7 @@ class RetrieverManager:
     @staticmethod
     def get_retriever(
         embedding_model: HuggingFaceEmbeddings,
+        search_filter: dict | None = None,
     ) -> VectorStoreRetriever:
         """
         Loads the vector store and returns a retriever.
@@ -22,11 +23,20 @@ class RetrieverManager:
             embedding_model=embedding_model
         )
 
+        search_kwargs: dict = {
+            "k": settings.RETRIEVER_K,
+        }
+
+        if settings.RETRIEVER_SEARCH_TYPE == "mmr":
+            search_kwargs["fetch_k"] = settings.RETRIEVER_FETCH_K
+            search_kwargs["lambda_mult"] = settings.RETRIEVER_LAMBDA
+
+        if search_filter:
+            search_kwargs["filter"] = search_filter
+
         retriever = vector_store.as_retriever(
             search_type=settings.RETRIEVER_SEARCH_TYPE,
-            search_kwargs={
-                "k": settings.RETRIEVER_K,
-            },
+            search_kwargs=search_kwargs,
         )
 
         return retriever

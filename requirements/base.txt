@@ -3,15 +3,11 @@
 # ======================================
 langchain>=1.0.0
 langchain-core>=1.0.0
+langchain-classic>=1.0.0
 langchain-community>=0.3.0
 langchain-huggingface>=0.3.0
 langchain-chroma>=1.0.0
-langchain-mistralai>=1.1.6
-
-# ======================================
-# LLM Provider
-# ======================================
-mistralai>=1.9.0
+langchain-groq>=0.3.0
 
 # ======================================
 # Embeddings
@@ -37,3 +33,10 @@ python-dotenv>=1.1.1
 requests>=2.32.5
 numpy>=2.3.2
 tqdm>=4.67.1
+
+# ======================================
+# API Server
+# ======================================
+fastapi>=0.115.0
+uvicorn[standard]>=0.34.0
+python-multipart>=0.0.20

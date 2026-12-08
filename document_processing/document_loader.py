@@ -18,18 +18,18 @@ from langchain_community.document_loaders.xml import UnstructuredXMLLoader
 
 
 SUPPORTED_LOADERS = {
-    ".pdf": PyPDFLoader,
-    ".docx": Docx2txtLoader,
-    ".txt": TextLoader,
-    ".md": UnstructuredMarkdownLoader,
-    ".html": BSHTMLLoader,
-    ".csv": CSVLoader,
-    ".xlsx": UnstructuredExcelLoader,
-    ".xls": UnstructuredExcelLoader,
-    ".pptx": UnstructuredPowerPointLoader,
-    ".json": JSONLoader,
-    ".xml": UnstructuredXMLLoader,
-    ".eml": UnstructuredEmailLoader,
+    ".pdf": (PyPDFLoader, {}),
+    ".docx": (Docx2txtLoader, {}),
+    ".txt": (TextLoader, {"encoding": "utf-8", "autodetect_encoding": True}),
+    ".md": (UnstructuredMarkdownLoader, {}),
+    ".html": (BSHTMLLoader, {"open_encoding": "utf-8"}),
+    ".csv": (CSVLoader, {"encoding": "utf-8", "autodetect_encoding": True}),
+    ".xlsx": (UnstructuredExcelLoader, {}),
+    ".xls": (UnstructuredExcelLoader, {}),
+    ".pptx": (UnstructuredPowerPointLoader, {}),
+    ".json": (JSONLoader, {"jq_schema": ".", "text_content": False}),
+    ".xml": (UnstructuredXMLLoader, {}),
+    ".eml": (UnstructuredEmailLoader, {}),
 }
 
 
@@ -76,7 +76,8 @@ class DocumentLoader:
                 f"Supported types: {', '.join(SUPPORTED_LOADERS.keys())}"
             )
 
-        loader = SUPPORTED_LOADERS[file_path.suffix.lower()](str(file_path))
+        loader_cls, kwargs = SUPPORTED_LOADERS[file_path.suffix.lower()]
+        loader = loader_cls(str(file_path), **kwargs)
 
         documents = loader.load()
 
