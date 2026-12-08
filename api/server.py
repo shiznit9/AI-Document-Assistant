@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+import threading
 
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -24,23 +25,40 @@ class AskRequest(BaseModel):
     document_names: list[str] | None = None
 
 
+_init_lock = threading.Lock()
+
+
+def _init_pipeline(target_app: FastAPI) -> None:
+    """Initialize embeddings, vector store, and RAG manager thread-safely."""
+    with _init_lock:
+        if getattr(target_app.state, "vector_store", None) is not None:
+            return
+
+        DOCUMENTS_DIRECTORY.mkdir(parents=True, exist_ok=True)
+        embedding_model = EmbeddingManager.get_embedding_model()
+        vector_store = VectorStoreManager.load(embedding_model=embedding_model)
+
+        target_app.state.embedding_model = embedding_model
+        target_app.state.vector_store = vector_store
+        target_app.state.rag_error = None
+
+        try:
+            target_app.state.rag_manager = RAGManager(embedding_model=embedding_model)
+        except Exception as exc:
+            target_app.state.rag_manager = None
+            target_app.state.rag_error = str(exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize shared embeddings, Chroma vector store, and RAG pipeline once."""
+    """Start pipeline warmup in background so port 7860 binds immediately."""
     DOCUMENTS_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    embedding_model = EmbeddingManager.get_embedding_model()
-    vector_store = VectorStoreManager.load(embedding_model=embedding_model)
-
-    app.state.embedding_model = embedding_model
-    app.state.vector_store = vector_store
+    app.state.embedding_model = None
+    app.state.vector_store = None
+    app.state.rag_manager = None
     app.state.rag_error = None
 
-    try:
-        app.state.rag_manager = RAGManager(embedding_model=embedding_model)
-    except Exception as exc:
-        app.state.rag_manager = None
-        app.state.rag_error = str(exc)
-
+    threading.Thread(target=_init_pipeline, args=(app,), daemon=True).start()
     yield
 
 
@@ -65,6 +83,9 @@ app.add_middleware(
 def _get_vector_store():
     store = getattr(app.state, "vector_store", None)
     if store is None:
+        _init_pipeline(app)
+        store = getattr(app.state, "vector_store", None)
+    if store is None:
         raise HTTPException(status_code=503, detail="Vector store is not initialized.")
     return store
 
@@ -72,12 +93,32 @@ def _get_vector_store():
 @app.get("/api/health")
 def get_health() -> dict:
     """Returns backend health, model configuration, and ChromaDB counts."""
-    store = _get_vector_store()
+    store = getattr(app.state, "vector_store", None)
+    if store is None:
+        return {
+            "status": "ok",
+            "initializing": True,
+            "embedding_model": settings.EMBEDDING_MODEL,
+            "llm_provider": "groq",
+            "llm_model": settings.LLM_MODEL,
+            "llm_temperature": settings.LLM_TEMPERATURE,
+            "api_key_set": bool(settings.GROQ_API_KEY),
+            "groq_api_key_set": bool(settings.GROQ_API_KEY),
+            "chunk_size": settings.CHUNK_SIZE,
+            "chunk_overlap": settings.CHUNK_OVERLAP,
+            "retriever_k": settings.RETRIEVER_K,
+            "retriever_search_type": settings.RETRIEVER_SEARCH_TYPE,
+            "chroma_directory": settings.CHROMA_DB_DIRECTORY,
+            "document_count": 0,
+            "chunk_count": 0,
+        }
+
     docs = VectorStoreManager.list_documents(store)
     total_chunks = sum(d["chunk_count"] for d in docs)
 
     return {
         "status": "ok",
+        "initializing": False,
         "embedding_model": settings.EMBEDDING_MODEL,
         "llm_provider": "groq",
         "llm_model": settings.LLM_MODEL,
