@@ -1,6 +1,8 @@
 import os
 
 os.environ.setdefault("HF_HOME", "/tmp/huggingface")
+# Disable Gradio 6 NodeJS SSR proxy so it does not pre-bind port 7860 before Uvicorn's ZeroGPU lifespan startup
+os.environ["GRADIO_SSR_MODE"] = "False"
 
 # IMPORTANT: `spaces` must be imported BEFORE any torch-importing module on ZeroGPU Spaces
 try:
@@ -26,8 +28,8 @@ import uvicorn
 from api.server import app, mount_frontend_static
 
 if _HAS_ZEROGPU_GRADIO:
-    # Attaches ZeroGPUMiddleware so lifespan.startup sends POST /startup-report to ZeroGPU host
-    app = gr.mount_gradio_app(app, _zerogpu_blocks, path="/_gradio")
+    # Attaches ZeroGPUMiddleware so lifespan.startup sends POST /startup-report before port 7860 opens
+    app = gr.mount_gradio_app(app, _zerogpu_blocks, path="/_gradio", ssr_mode=False)
 
 # Mount React SPA static files & catch-all at '/' last so '/api/*' and '/_gradio' take priority
 mount_frontend_static(app)
