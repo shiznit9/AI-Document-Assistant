@@ -4,6 +4,8 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from config import settings
@@ -14,6 +16,7 @@ from rag.rag_manager import RAGManager
 from vector_store.vector_store_manager import VectorStoreManager
 
 DOCUMENTS_DIRECTORY = Path("data/documents")
+FRONTEND_DIST_DIR = Path("frontend/dist")
 
 
 class AskRequest(BaseModel):
@@ -215,3 +218,18 @@ def ask_question(payload: AskRequest) -> dict:
         "answer": response.get("answer", ""),
         "sources": sources,
     }
+
+
+if FRONTEND_DIST_DIR.is_dir():
+    assets_dir = FRONTEND_DIST_DIR / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_frontend(full_path: str):
+        """Serve built React SPA files in production while keeping /api/* priority."""
+        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+        dist_root = FRONTEND_DIST_DIR.resolve()
+        if full_path and candidate.is_file() and dist_root in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(dist_root / "index.html")

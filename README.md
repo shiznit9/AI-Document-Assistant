@@ -1,3 +1,12 @@
+---
+title: AI Document Assistant
+emoji: 📄
+colorFrom: gray
+colorTo: blue
+sdk: docker
+app_port: 7860
+---
+
 # 📄 AI Document Assistant (`docmind`)
 
 A full-stack Retrieval-Augmented Generation (RAG) application built with **LangChain**, **ChromaDB**, **Hugging Face Embeddings**, **Groq**, **FastAPI**, and **React**. The assistant ingests documents across 12 formats, creates semantic embeddings locally, stores them in a persistent vector database, and answers questions using only the information in your uploaded documents—with single- and multi-document scoping and verified page-level citations.
