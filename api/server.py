@@ -261,16 +261,22 @@ def ask_question(payload: AskRequest) -> dict:
     }
 
 
-if FRONTEND_DIST_DIR.is_dir():
-    assets_dir = FRONTEND_DIST_DIR / "assets"
-    if assets_dir.is_dir():
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+def mount_frontend_static(target_app: FastAPI) -> None:
+    """Mount built React SPA assets and catch-all route after all API/sub-apps."""
+    if getattr(target_app.state, "frontend_mounted", False):
+        return
+    if FRONTEND_DIST_DIR.is_dir():
+        assets_dir = FRONTEND_DIST_DIR / "assets"
+        if assets_dir.is_dir():
+            target_app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
-    @app.get("/{full_path:path}")
-    def serve_frontend(full_path: str):
-        """Serve built React SPA files in production while keeping /api/* priority."""
-        candidate = (FRONTEND_DIST_DIR / full_path).resolve()
-        dist_root = FRONTEND_DIST_DIR.resolve()
-        if full_path and candidate.is_file() and dist_root in candidate.parents:
-            return FileResponse(candidate)
-        return FileResponse(dist_root / "index.html")
+        @target_app.get("/{full_path:path}")
+        def serve_frontend(full_path: str):
+            """Serve built React SPA files in production while keeping /api/* priority."""
+            candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+            dist_root = FRONTEND_DIST_DIR.resolve()
+            if full_path and candidate.is_file() and dist_root in candidate.parents:
+                return FileResponse(candidate)
+            return FileResponse(dist_root / "index.html")
+
+        target_app.state.frontend_mounted = True

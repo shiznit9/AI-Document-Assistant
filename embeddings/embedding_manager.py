@@ -8,6 +8,7 @@ class EmbeddingManager:
     @staticmethod
     def get_embedding_model() -> HuggingFaceEmbeddings:
         embedding_model = HuggingFaceEmbeddings(
-            model_name=settings.EMBEDDING_MODEL
+            model_name=settings.EMBEDDING_MODEL,
+            model_kwargs={"device": "cpu"},
         )
         return embedding_model
