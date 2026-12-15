@@ -4,7 +4,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from langchain_core.documents import Document
-from langchain_core.embeddings import Embeddings
+from langchain_ollama import ChatOllama
+from sqlalchemy import Column, String
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase
 
 from config import settings
 from document_processing.document_loader import DocumentLoader
@@ -14,16 +17,6 @@ from llm.llm_manager import LLMManager
 from rag.rag_manager import RAGManager
 from retrieval.retriever_manager import RetrieverManager
 from vector_store.vector_store_manager import VectorStoreManager
-
-
-class FakeEmbeddings(Embeddings):
-    """Minimal deterministic embeddings for offline unit tests."""
-
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        return [[float(len(t) % 10), 1.0, 0.5, 0.25] for t in texts]
-
-    def embed_query(self, text: str) -> list[float]:
-        return [float(len(text) % 10), 1.0, 0.5, 0.25]
 
 
 class TestDocumentLoaderAndMetadata(unittest.TestCase):
@@ -63,30 +56,81 @@ class TestDocumentLoaderAndMetadata(unittest.TestCase):
             p = Path(tmp) / "empty.txt"
             p.write_text("", encoding="utf-8")
             mock_store = MagicMock()
-            DocumentManager.ingest(p, vector_store=mock_store)
+            with (
+                patch.object(VectorStoreManager, "document_exists", return_value=False),
+                patch.object(VectorStoreManager, "delete_by_document_name"),
+            ):
+                DocumentManager.ingest(p, vector_store=mock_store)
             mock_store.add_documents.assert_not_called()
 
 
 class TestVectorStoreAndManagers(unittest.TestCase):
-    def test_add_exists_and_delete_by_document_name(self) -> None:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            with patch.object(settings, "CHROMA_DB_DIRECTORY", tmp):
-                store = VectorStoreManager.load(embedding_model=FakeEmbeddings())
-                doc = Document(
-                    page_content="Hello world",
-                    metadata={
-                        "document_name": "notes.txt",
-                        "file_hash": "abc123",
-                    },
-                )
-                VectorStoreManager.add_documents(store, [])
-                self.assertFalse(VectorStoreManager.document_exists(store, "abc123"))
+    def test_pgvector_load_and_add_documents(self) -> None:
+        fake_emb = MagicMock()
+        with (
+            patch("vector_store.vector_store_manager.PGVector") as mock_pgvector_cls,
+            patch.object(settings, "DATABASE_URL", "postgresql+psycopg://u:p@db:5432/docmind"),
+            patch.object(settings, "PGVECTOR_COLLECTION_NAME", "docmind_test"),
+        ):
+            store = VectorStoreManager.load(embedding_model=fake_emb)
+            mock_pgvector_cls.assert_called_once_with(
+                embeddings=fake_emb,
+                collection_name="docmind_test",
+                connection="postgresql+psycopg://u:p@db:5432/docmind",
+                use_jsonb=True,
+            )
 
-                VectorStoreManager.add_documents(store, [doc])
-                self.assertTrue(VectorStoreManager.document_exists(store, "abc123"))
+            VectorStoreManager.add_documents(store, [])
+            store.add_documents.assert_not_called()
 
-                VectorStoreManager.delete_by_document_name(store, "notes.txt")
-                self.assertFalse(VectorStoreManager.document_exists(store, "abc123"))
+            doc = Document(
+                page_content="Hello world",
+                metadata={"document_name": "notes.txt", "file_hash": "abc123"},
+            )
+            VectorStoreManager.add_documents(store, [doc])
+            store.add_documents.assert_called_once_with([doc])
+
+    def test_pgvector_session_queries(self) -> None:
+        class _Base(DeclarativeBase):
+            pass
+
+        class _FakeEmbeddingStore(_Base):
+            __tablename__ = "langchain_pg_embedding"
+            id = Column(String, primary_key=True)
+            collection_id = Column(String)
+            cmetadata = Column(JSONB)
+
+        mock_store = MagicMock()
+        mock_store.EmbeddingStore = _FakeEmbeddingStore
+        mock_session = MagicMock()
+        mock_collection = MagicMock(uuid="col-123")
+        mock_store.get_collection.return_value = mock_collection
+        mock_store._make_sync_session.return_value.__enter__.return_value = mock_session
+
+        # list_documents aggregates metadatas
+        mock_session.execute.return_value.scalars.return_value.all.return_value = [
+            {"document_name": "a.pdf", "file_type": "pdf", "file_hash": "h1"},
+            {"document_name": "a.pdf", "file_type": "pdf", "file_hash": "h1"},
+            {"document_name": "b.txt", "file_type": "txt", "file_hash": "h2"},
+        ]
+        docs = VectorStoreManager.list_documents(mock_store)
+        self.assertEqual(len(docs), 2)
+        self.assertEqual(docs[0]["document_name"], "a.pdf")
+        self.assertEqual(docs[0]["chunk_count"], 2)
+
+        # count_chunks returns integer count
+        mock_session.execute.return_value.scalar_one.return_value = 3
+        self.assertEqual(VectorStoreManager.count_chunks(mock_store), 3)
+
+        # document_exists returns True/False
+        mock_session.execute.return_value.scalar_one_or_none.return_value = "row-1"
+        self.assertTrue(VectorStoreManager.document_exists(mock_store, "h1"))
+        mock_session.execute.return_value.scalar_one_or_none.return_value = None
+        self.assertFalse(VectorStoreManager.document_exists(mock_store, "missing"))
+
+        # delete_by_document_name executes delete and commits
+        VectorStoreManager.delete_by_document_name(mock_store, "a.pdf")
+        mock_session.commit.assert_called()
 
     def test_retriever_passes_mmr_kwargs(self) -> None:
         mock_store = MagicMock()
@@ -103,8 +147,20 @@ class TestVectorStoreAndManagers(unittest.TestCase):
                 search_kwargs={"k": 5, "fetch_k": 15, "lambda_mult": 0.7},
             )
 
-    def test_llm_raises_when_api_key_missing(self) -> None:
-        with patch.object(settings, "GROQ_API_KEY", None):
+    def test_llm_ollama_default_and_groq_missing_key(self) -> None:
+        with (
+            patch.object(settings, "LLM_PROVIDER", "ollama"),
+            patch.object(settings, "OLLAMA_MODEL", "qwen2.5:3b"),
+            patch.object(settings, "OLLAMA_BASE_URL", "http://ollama:11434"),
+        ):
+            llm = LLMManager.get_llm()
+            self.assertIsInstance(llm, ChatOllama)
+            self.assertEqual(llm.model, "qwen2.5:3b")
+
+        with (
+            patch.object(settings, "LLM_PROVIDER", "groq"),
+            patch.object(settings, "GROQ_API_KEY", None),
+        ):
             with self.assertRaises(ValueError):
                 LLMManager.get_llm()
 

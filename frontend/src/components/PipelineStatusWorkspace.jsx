@@ -10,15 +10,15 @@ export default function PipelineStatusWorkspace({
   onBackHome,
 }) {
   const embeddingModel = health?.embedding_model || "BAAI/bge-large-en-v1.5";
-  const llmProvider = (health?.llm_provider || "groq").toUpperCase();
-  const llmModel = health?.llm_model || "openai/gpt-oss-120b";
+  const llmProvider = (health?.llm_provider || "ollama").toUpperCase();
+  const llmModel = health?.llm_model || "qwen2.5:3b";
   const llmTemp = health?.llm_temperature ?? 0.2;
-  const apiKeySet = health?.api_key_set ?? health?.mistral_api_key_set ?? true;
+  const apiKeySet = health?.api_key_set ?? true;
   const chunkSize = health?.chunk_size ?? 1000;
   const chunkOverlap = health?.chunk_overlap ?? 200;
   const retrieverK = health?.retriever_k ?? 10;
   const searchType = health?.retriever_search_type || "similarity";
-  const chromaDir = health?.chroma_directory || "data/chroma_db";
+  const pgCollection = health?.pgvector_collection || "docmind_documents";
 
   return (
     <section className="relative w-full min-h-svh bg-white text-[#111113] pt-20 pb-14 px-5 sm:px-8 overflow-x-hidden select-none">
@@ -91,7 +91,11 @@ export default function PipelineStatusWorkspace({
             <div className="flex items-center justify-between text-[10.5px] font-mono text-black/45">
               <span>02 · LANGUAGE MODEL ({llmProvider})</span>
               <span className="px-1.5 py-0.5 rounded bg-[#0d74ff]/10 text-[#0d74ff] font-semibold">
-                {apiKeySet ? "API KEY SET" : "KEY MISSING"}
+                {llmProvider === "OLLAMA"
+                  ? "LOCAL MODEL"
+                  : apiKeySet
+                    ? "API KEY SET"
+                    : "KEY MISSING"}
               </span>
             </div>
             <div className="text-sm sm:text-base font-semibold text-[#111113] select-text">
@@ -111,7 +115,7 @@ export default function PipelineStatusWorkspace({
               </span>
             </div>
             <div className="text-sm sm:text-base font-semibold text-[#111113] select-text">
-              ChromaDB ({chromaDir})
+              PostgreSQL + pgvector ({pgCollection})
             </div>
             <p className="text-xs text-black/60 leading-relaxed">
               SHA-256 file_hash duplicate prevention with automatic stale-chunk

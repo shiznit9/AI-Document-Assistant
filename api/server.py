@@ -4,6 +4,8 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from config import settings
@@ -14,6 +16,7 @@ from rag.rag_manager import RAGManager
 from vector_store.vector_store_manager import VectorStoreManager
 
 DOCUMENTS_DIRECTORY = Path("data/documents")
+FRONTEND_DIST_DIR = Path("frontend/dist")
 
 
 class AskRequest(BaseModel):
@@ -68,24 +71,27 @@ def _get_vector_store():
 
 @app.get("/api/health")
 def get_health() -> dict:
-    """Returns backend health, model configuration, and ChromaDB counts."""
+    """Returns backend health, model configuration, and pgvector counts."""
     store = _get_vector_store()
     docs = VectorStoreManager.list_documents(store)
     total_chunks = sum(d["chunk_count"] for d in docs)
+    is_ollama = settings.LLM_PROVIDER == "ollama"
 
     return {
         "status": "ok",
         "embedding_model": settings.EMBEDDING_MODEL,
-        "llm_provider": "groq",
+        "llm_provider": settings.LLM_PROVIDER,
         "llm_model": settings.LLM_MODEL,
         "llm_temperature": settings.LLM_TEMPERATURE,
-        "api_key_set": bool(settings.GROQ_API_KEY),
+        "ollama_base_url": settings.OLLAMA_BASE_URL,
+        "api_key_set": True if is_ollama else bool(settings.GROQ_API_KEY),
         "groq_api_key_set": bool(settings.GROQ_API_KEY),
         "chunk_size": settings.CHUNK_SIZE,
         "chunk_overlap": settings.CHUNK_OVERLAP,
         "retriever_k": settings.RETRIEVER_K,
         "retriever_search_type": settings.RETRIEVER_SEARCH_TYPE,
-        "chroma_directory": settings.CHROMA_DB_DIRECTORY,
+        "vector_store": "pgvector",
+        "pgvector_collection": settings.PGVECTOR_COLLECTION_NAME,
         "document_count": len(docs),
         "chunk_count": total_chunks,
     }
@@ -130,7 +136,7 @@ async def upload_documents(files: list[UploadFile] = File(...)) -> dict:
         try:
             status = DocumentManager.ingest(dest_path, vector_store=store)
             msg_map = {
-                "ingested": f"Indexed '{safe_name}' into ChromaDB.",
+                "ingested": f"Indexed '{safe_name}' into PostgreSQL (pgvector).",
                 "duplicate_skipped": f"Skipped '{safe_name}': matching SHA-256 hash already exists in vault.",
                 "empty_skipped": f"Skipped '{safe_name}': no extractable text found.",
             }
@@ -215,3 +221,26 @@ def ask_question(payload: AskRequest) -> dict:
         "answer": response.get("answer", ""),
         "sources": sources,
     }
+
+
+def mount_frontend_static(target_app: FastAPI) -> None:
+    """Serve built React SPA assets when frontend/dist exists (e.g. inside Docker)."""
+    if getattr(target_app.state, "frontend_mounted", False):
+        return
+    if FRONTEND_DIST_DIR.is_dir():
+        assets_dir = FRONTEND_DIST_DIR / "assets"
+        if assets_dir.is_dir():
+            target_app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+        @target_app.get("/{full_path:path}")
+        def serve_frontend(full_path: str):
+            candidate = (FRONTEND_DIST_DIR / full_path).resolve()
+            dist_root = FRONTEND_DIST_DIR.resolve()
+            if full_path and candidate.is_file() and dist_root in candidate.parents:
+                return FileResponse(candidate)
+            return FileResponse(dist_root / "index.html")
+
+        target_app.state.frontend_mounted = True
+
+
+mount_frontend_static(app)

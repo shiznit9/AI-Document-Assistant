@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from langchain_chroma import Chroma
+from langchain_postgres import PGVector
 
 from document_processing.document_loader import DocumentLoader
 from document_processing.document_splitter import DocumentSplitter
@@ -16,7 +16,7 @@ class DocumentManager:
     @staticmethod
     def ingest(
         file_path: Path,
-        vector_store: Chroma | None = None,
+        vector_store: PGVector | None = None,
     ) -> str:
         """
         Loads a document, checks for duplicates, splits it into chunks,
@@ -24,7 +24,7 @@ class DocumentManager:
 
         Args:
             file_path: Path to the document.
-            vector_store: Optional pre-loaded Chroma vector store instance.
+            vector_store: Optional pre-loaded PGVector store instance.
 
         Returns:
             Status string: 'ingested', 'duplicate_skipped', or 'empty_skipped'.

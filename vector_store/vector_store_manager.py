@@ -1,37 +1,37 @@
 from langchain_core.documents import Document
 from langchain_huggingface import HuggingFaceEmbeddings
-from langchain_chroma import Chroma
+from langchain_postgres import PGVector
+from sqlalchemy import delete as sa_delete, func, select
 
 from config import settings
 
+
 class VectorStoreManager:
     """
-    Creates and manages the application's Chroma vector store.
+    Creates and manages the application's PostgreSQL (pgvector) vector store.
     """
 
     @staticmethod
     def load(
         embedding_model: HuggingFaceEmbeddings,
-    ) -> Chroma:
+    ) -> PGVector:
         """
-        Loads the application's Chroma vector store.
-        If it doesn't exist, Chroma will create it automatically.
+        Connects to PostgreSQL + pgvector and ensures the collection/extension exist.
         """
-
-        vector_store = Chroma(
-            persist_directory=settings.CHROMA_DB_DIRECTORY,
-            embedding_function=embedding_model,
+        return PGVector(
+            embeddings=embedding_model,
+            collection_name=settings.PGVECTOR_COLLECTION_NAME,
+            connection=settings.DATABASE_URL,
+            use_jsonb=True,
         )
-
-        return vector_store
 
     @staticmethod
     def add_documents(
-        vector_store: Chroma,
+        vector_store: PGVector,
         documents: list[Document],
     ) -> None:
         """
-        Adds new document chunks to the vector store.
+        Adds new document chunks to the pgvector store.
         """
         if not documents:
             return
@@ -40,28 +40,44 @@ class VectorStoreManager:
 
     @staticmethod
     def delete_by_document_name(
-        vector_store: Chroma,
+        vector_store: PGVector,
         document_name: str,
     ) -> None:
         """
         Deletes all chunks belonging to a document by its document_name metadata.
         """
-        results = vector_store.get(
-            where={
-                "document_name": document_name,
-            }
-        )
+        with vector_store._make_sync_session() as session:
+            collection = vector_store.get_collection(session)
+            if not collection:
+                return
 
-        if results["ids"]:
-            vector_store.delete(ids=results["ids"])
+            stmt = sa_delete(vector_store.EmbeddingStore).where(
+                vector_store.EmbeddingStore.collection_id == collection.uuid,
+                vector_store.EmbeddingStore.cmetadata["document_name"].astext
+                == document_name,
+            )
+            session.execute(stmt)
+            session.commit()
 
     @staticmethod
-    def list_documents(vector_store: Chroma) -> list[dict]:
+    def list_documents(vector_store: PGVector) -> list[dict]:
         """
-        Aggregates ingested document metadata and chunk counts from the vector store.
+        Aggregates ingested document metadata and chunk counts from pgvector.
         """
-        results = vector_store.get(include=["metadatas"])
-        metadatas = results.get("metadatas") or []
+        with vector_store._make_sync_session() as session:
+            collection = vector_store.get_collection(session)
+            if not collection:
+                return []
+
+            metadatas = (
+                session.execute(
+                    select(vector_store.EmbeddingStore.cmetadata).where(
+                        vector_store.EmbeddingStore.collection_id == collection.uuid
+                    )
+                )
+                .scalars()
+                .all()
+            )
 
         grouped: dict[str, dict] = {}
         for meta in metadatas:
@@ -80,35 +96,44 @@ class VectorStoreManager:
         return sorted(grouped.values(), key=lambda d: d["document_name"].lower())
 
     @staticmethod
-    def count_chunks(vector_store: Chroma) -> int:
+    def count_chunks(vector_store: PGVector) -> int:
         """
-        Returns the total number of stored chunks in the vector store.
+        Returns the total number of stored chunks in the pgvector collection.
         """
-        results = vector_store.get(include=[])
-        return len(results.get("ids") or [])
+        with vector_store._make_sync_session() as session:
+            collection = vector_store.get_collection(session)
+            if not collection:
+                return 0
+
+            count = session.execute(
+                select(func.count())
+                .select_from(vector_store.EmbeddingStore)
+                .where(vector_store.EmbeddingStore.collection_id == collection.uuid)
+            ).scalar_one()
+
+        return int(count)
 
     @staticmethod
     def document_exists(
-        vector_store: Chroma,
+        vector_store: PGVector,
         file_hash: str,
     ) -> bool:
         """
-        Checks whether a document with the given file hash already
-        exists in the vector store.
-
-        Args:
-            vector_store: Chroma vector store instance.
-            file_hash: SHA-256 hash of the document.
-
-        Returns:
-            True if the document already exists, otherwise False.
+        Checks whether a document with the given SHA-256 file hash already exists.
         """
+        with vector_store._make_sync_session() as session:
+            collection = vector_store.get_collection(session)
+            if not collection:
+                return False
 
-        results = vector_store.get(
-            where={
-                "file_hash": file_hash,
-            },
-            limit=1,
-        )
+            exists_id = session.execute(
+                select(vector_store.EmbeddingStore.id)
+                .where(
+                    vector_store.EmbeddingStore.collection_id == collection.uuid,
+                    vector_store.EmbeddingStore.cmetadata["file_hash"].astext
+                    == file_hash,
+                )
+                .limit(1)
+            ).scalar_one_or_none()
 
-        return len(results["ids"]) > 0
+        return exists_id is not None
