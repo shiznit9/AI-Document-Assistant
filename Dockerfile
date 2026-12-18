@@ -27,7 +27,9 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements/ ./requirements/
-RUN pip install --no-cache-dir -r requirements/base.txt -r requirements/loaders.txt
+RUN pip install --no-cache-dir -r requirements/base.txt && \
+    pip install --no-cache-dir -r requirements/loaders.txt && \
+    rm -rf /tmp/pip-* /root/.cache/pip
 
 COPY api/ ./api/
 COPY config/ ./config/
